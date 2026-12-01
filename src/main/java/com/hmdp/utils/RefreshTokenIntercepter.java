@@ -44,6 +44,8 @@ public class RefreshTokenIntercepter implements HandlerInterceptor {
 
         //6.存在threadlocal
         UserHolder.saveUser( userDTO);
+        // MDC 中记录当前用户，日志按 traceId + userId 可直接定位到人
+        TraceContext.setUserId(userDTO.getId());
         log.info("threadlocal存入{}",userDTO);
 
         //7.刷新

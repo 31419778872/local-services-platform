@@ -1,6 +1,8 @@
 package com.hmdp.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
+import cn.hutool.core.util.StrUtil;
+import com.hmdp.config.SeckillMetrics;
 import com.hmdp.dto.Result;
 import com.hmdp.entity.VoucherOrder;
 import com.hmdp.mapper.VoucherOrderMapper;
@@ -8,6 +10,7 @@ import com.hmdp.service.ISeckillVoucherService;
 import com.hmdp.service.IVoucherOrderService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.utils.RedisIdWorker;
+import com.hmdp.utils.TraceContext;
 import com.hmdp.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.RedissonShutdownException;
@@ -50,6 +53,8 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private com.hmdp.mapper.SeckillVoucherMapper seckillVoucherMapper;
     @Resource
     private IVoucherOrderService self;
+    @Resource
+    private SeckillMetrics seckillMetrics;
     private static final DefaultRedisScript<Long> seckill_script;
 
     private volatile boolean stopFlag = false;
@@ -103,8 +108,17 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     MapRecord<String, Object, Object> record = list.get(0);
                     Map<Object, Object> value = record.getValue();
                     VoucherOrder voucherOrder = BeanUtil.fillBeanWithMap(value, new VoucherOrder(), true);
-                    handleVoucherOrder(voucherOrder);
-                    stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                    // 从消息中恢复下单请求的 traceId，让异步消费日志与用户请求串成一条链路
+                    TraceContext.setTraceId(value.get(TraceContext.TRACE_ID) == null ? null
+                            : value.get(TraceContext.TRACE_ID).toString());
+                    // 消息里带了 userId，消费线程同样能打上 userId
+                    TraceContext.setUserId(voucherOrder.getUserId());
+                    try {
+                        handleVoucherOrder(voucherOrder);
+                        stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                    } finally {
+                        TraceContext.clear();
+                    }
                 } catch (RedissonShutdownException | DataAccessException e) {
                     log.warn("Redis 连接异常或 Redisson 已关闭，主消费线程退出。", e);
                     break;
@@ -135,8 +149,17 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     MapRecord<String, Object, Object> record = list.get(0);
                     Map<Object, Object> value = record.getValue();
                     VoucherOrder voucherOrder = BeanUtil.fillBeanWithMap(value, new VoucherOrder(), true);
-                    handleVoucherOrder(voucherOrder);
-                    stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                    // pending-list 重试同样恢复 traceId
+                    TraceContext.setTraceId(value.get(TraceContext.TRACE_ID) == null ? null
+                            : value.get(TraceContext.TRACE_ID).toString());
+                    // pending-list 重试同样恢复 userId
+                    TraceContext.setUserId(voucherOrder.getUserId());
+                    try {
+                        handleVoucherOrder(voucherOrder);
+                        stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                    } finally {
+                        TraceContext.clear();
+                    }
                 } catch (RedissonShutdownException | DataAccessException e) {
                     log.warn("Redis 连接异常或 Redisson 已关闭，pending-list 处理线程退出。", e);
                     break;
@@ -188,8 +211,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         );
         int r = result.intValue();
         if (r != 0) {
+            seckillMetrics.recordResult(r == 1 ? "out_of_stock" : "duplicate");
             return Result.fail(r == 1 ? "库存不足" : "不能重复下单");
         }
+        seckillMetrics.recordResult("created");
 
         VoucherOrder voucherOrder = new VoucherOrder();
         voucherOrder.setId(orderId);
@@ -203,6 +228,11 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 map.put("id", voucherOrder.getId().toString());
                 map.put("userId", voucherOrder.getUserId().toString());
                 map.put("voucherId", voucherOrder.getVoucherId().toString());
+                // 透传链路 ID，异步订单消费线程据此继续输出同一条链路日志
+                String traceId = TraceContext.getTraceId();
+                if (StrUtil.isNotBlank(traceId)) {
+                    map.put(TraceContext.TRACE_ID, traceId);
+                }
                 stringRedisTemplate.opsForStream().add("stream.orders", map);
 
                 RBlockingQueue<Long> blockingQueue = redissonClient.getBlockingQueue("order:timeout");

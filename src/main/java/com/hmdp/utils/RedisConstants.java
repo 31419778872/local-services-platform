@@ -9,6 +9,15 @@ public class RedisConstants {
     public static final Long CACHE_NULL_TTL = 2L;
 
     public static final Long CACHE_SHOP_TTL = 30L;
+    /**
+     * 逻辑过期时间（分钟）：到期后仍返回旧值，由抢到锁的线程异步重建
+     */
+    public static final Long CACHE_SHOP_LOGICAL_TTL = 30L;
+    /**
+     * 物理 TTL（分钟）：必须大于逻辑过期时间，否则物理过期一到旧值就消失，
+     * 逻辑过期（返回旧值 + 异步重建）就失去意义
+     */
+    public static final Long CACHE_SHOP_PHYSICAL_TTL = 60L;
     public static final String CACHE_SHOP_KEY = "cache:shop:";
 
     public static final String LOCK_SHOP_KEY = "lock:shop:";

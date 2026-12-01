@@ -1,6 +1,7 @@
 package com.hmdp.service;
 
 import com.hmdp.entity.VoucherOrder;
+import com.hmdp.utils.TraceContext;
 import org.redisson.api.RBlockingQueue;
 import org.redisson.api.RedissonClient;
 import org.slf4j.Logger;
@@ -35,8 +36,19 @@ public class OrderTimeoutService {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Long orderId = blockingQueue.take();
-                    log.info("处理超时订单，ID: {}", orderId);
-                    voucherOrderService.closeOrderAndRestoreStock(orderId);
+                    // 超时关单是独立线程，按订单号生成链路 ID，便于用订单号反查处理日志
+                    TraceContext.setTraceId("timeout-" + orderId);
+                    // 延迟队列只存了订单号，补查一次订单（主键查询）以补齐 MDC 中的 userId
+                    VoucherOrder order = voucherOrderService.getById(orderId);
+                    if (order != null) {
+                        TraceContext.setUserId(order.getUserId());
+                    }
+                    try {
+                        log.info("处理超时订单，ID: {}，用户ID: {}", orderId, order == null ? null : order.getUserId());
+                        voucherOrderService.closeOrderAndRestoreStock(orderId);
+                    } finally {
+                        TraceContext.clear();
+                    }
                 } catch (InterruptedException e) {
                     log.warn("订单超时处理线程被中断。");
                     Thread.currentThread().interrupt();

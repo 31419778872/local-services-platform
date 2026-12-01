@@ -26,6 +26,33 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
   type-aliases-package: com.hmdp.entity # 别名扫描包
+hmdp:
+  cache:
+    local:
+      enabled: true # 本地缓存（L1）开关，压测对照时可用 --hmdp.cache.local.enabled=false 关闭
 logging:
   level:
     com.hmdp: debug
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus # 暴露的监控端点
+  endpoint:
+    health:
+      show-details: always # 展示 MySQL/Redis 等组件健康详情
+  info:
+    env:
+      enabled: true # 允许 info.* 配置出现在 /actuator/info
+  metrics:
+    tags:
+      application: ${spring.application.name} # 所有指标统一带上应用名，便于 Prometheus 区分实例
+    web:
+      server:
+        request:
+          autotime:
+            enabled: true # 统计 http.server.requests 耗时
+info:
+  app:
+    name: ${spring.application.name}
+    description: 黑马点评秒杀服务
