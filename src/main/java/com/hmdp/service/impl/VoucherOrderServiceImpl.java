@@ -32,11 +32,15 @@ import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
+
+import static com.hmdp.utils.RedisConstants.SECKILL_ORDER_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
 
 @Service
 @Slf4j
@@ -57,12 +61,21 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private SeckillMetrics seckillMetrics;
     private static final DefaultRedisScript<Long> seckill_script;
 
+    /**
+     * 超时关单补偿脚本：回补 seckill:stock 库存并移除 seckill:order 一人一单标记
+     */
+    private static final DefaultRedisScript<Long> RESTORE_SECKILL_SCRIPT;
+
     private volatile boolean stopFlag = false;
 
     static {
         seckill_script = new DefaultRedisScript<>();
         seckill_script.setLocation(new ClassPathResource("seckill.lua"));
         seckill_script.setResultType(Long.class);
+
+        RESTORE_SECKILL_SCRIPT = new DefaultRedisScript<>();
+        RESTORE_SECKILL_SCRIPT.setLocation(new ClassPathResource("restore_seckill.lua"));
+        RESTORE_SECKILL_SCRIPT.setResultType(Long.class);
     }
 
     private final ExecutorService seckill_order_executors = Executors.newSingleThreadExecutor();
@@ -278,5 +291,23 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return;
         }
         seckillVoucherMapper.restoreStock(order.getVoucherId());
+        // Redis 侧补偿放到事务提交后：回补 seckill:stock 并移除 seckill:order 标记，
+        // 避免 DB 回滚后 Redis 库存虚高；条件更新成功才会走到这里，天然幂等不会重复回补
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+            @Override
+            public void afterCommit() {
+                try {
+                    stringRedisTemplate.execute(RESTORE_SECKILL_SCRIPT,
+                            Arrays.asList(SECKILL_STOCK_KEY + order.getVoucherId(),
+                                    SECKILL_ORDER_KEY + order.getVoucherId()),
+                            order.getUserId().toString());
+                    log.info("超时关单已回补 Redis 库存并移除下单标记，orderId = {}，voucherId = {}，userId = {}",
+                            orderId, order.getVoucherId(), order.getUserId());
+                } catch (Exception e) {
+                    // 回补失败不影响关单结果，留给定时对账兜底
+                    log.error("超时关单回补 Redis 库存/下单标记失败，orderId = {}", orderId, e);
+                }
+            }
+        });
     }
 }
