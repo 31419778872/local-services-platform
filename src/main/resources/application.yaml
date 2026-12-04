@@ -30,6 +30,12 @@ hmdp:
   cache:
     local:
       enabled: true # 本地缓存（L1）开关，压测对照时可用 --hmdp.cache.local.enabled=false 关闭
+  seckill:
+    reconcile:
+      enabled: true # 秒杀库存/下单标记定时对账开关（以 DB 为准校准 Redis）
+      interval-ms: 60000 # 两轮对账之间的间隔（毫秒）
+      initial-delay-ms: 30000 # 应用启动后首次对账延迟（毫秒）
+      grace-ms: 120000 # 同一差异持续超过该时长才修正，容忍下单消息在途
 logging:
   level:
     com.hmdp: debug

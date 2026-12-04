@@ -14,12 +14,18 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 @Configuration
 public class RedissonConfig {
 
+    @Value("${spring.redis.host:127.0.0.1}")
+    private String host;
+
+    @Value("${spring.redis.port:6379}")
+    private int port;
+
     @Bean
     public RedissonClient redissonClient() {
         Config config = new Config();
-        // 使用本机地址和默认端口
-        config.useSingleServer().setAddress("redis://127.0.0.1:6379");
-        // 创建 RedissonClient 对象
+        // 地址读取 spring.redis.host/port，默认本机 6379，可用启动参数覆盖
+        config.useSingleServer().setAddress("redis://" + host + ":" + port);
+        // 创建RedissonClient对象
         return Redisson.create(config);
     }
 

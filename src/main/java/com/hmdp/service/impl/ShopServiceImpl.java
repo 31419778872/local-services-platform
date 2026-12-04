@@ -1,5 +1,6 @@
 package com.hmdp.service.impl;
 
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.hmdp.config.RedisMessageConfig;
@@ -8,14 +9,18 @@ import com.hmdp.entity.Shop;
 import com.hmdp.mapper.ShopMapper;
 import com.hmdp.service.IShopService;
 import com.hmdp.utils.CacheClient;
+import com.hmdp.utils.RedisData;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationAdapter;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
+import java.util.concurrent.TimeUnit;
 
 import static com.hmdp.utils.RedisConstants.CACHE_SHOP_KEY;
 import static com.hmdp.utils.RedisConstants.CACHE_SHOP_LOGICAL_TTL;
@@ -86,23 +91,44 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
         if (!updateById(shop)) {
             return Result.fail("店铺不存在");
         }
-        // 2. 再删缓存，保证一致性
-        clearShopCache(id);
+        // 2. 事务提交后再处理缓存：回滚时不能把缓存改成过期标记
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+            @Override
+            public void afterCommit() {
+                expireShopCache(id);
+            }
+        });
         return Result.ok();
     }
 
     /**
-     * 删除商铺两级缓存：本地缓存 + Redis 缓存，并广播通知其他实例删除本地缓存
+     * 更新后的缓存处理：不删 L2，而是写入一个逻辑已过期的新值。
+     * 后续读请求仍能立即命中并拿到新值，同时被引导进抢锁的异步重建路径刷新 TTL，
+     * 避免删缓存后首读硬 miss 同步回源导致的阻塞。
      */
-    private void clearShopCache(Long id) {
+    private void expireShopCache(Long id) {
         String key = CACHE_SHOP_KEY + id;
-        // 删除当前实例的本地缓存
+        try {
+            Shop latest = getById(id);
+            if (latest != null) {
+                RedisData redisData = new RedisData();
+                redisData.setData(latest);
+                // 逻辑过期时间置为过去：读到即触发异步重建
+                redisData.setExpireTime(LocalDateTime.now().minusSeconds(1));
+                stringRedisTemplate.opsForValue().set(key, JSONUtil.toJsonStr(redisData),
+                        CACHE_SHOP_PHYSICAL_TTL, TimeUnit.MINUTES);
+            } else {
+                stringRedisTemplate.delete(key);
+            }
+        } catch (Exception e) {
+            // 兜底：标记失败退回删除，避免旧值带着完整的逻辑 TTL 长期驻留
+            log.error("商铺缓存写入逻辑过期标记失败，已降级删除，key = {}", key, e);
+            stringRedisTemplate.delete(key);
+        }
+        // 清当前实例 L1 并广播其他实例清 L1，让读流量下沉到 L2 的过期标记
         shopLocalCache.invalidate(key);
-        // 删除 Redis 缓存，下次查询回源 MySQL 重建
-        stringRedisTemplate.delete(key);
-        // 广播通知其他实例删除各自的本地缓存
         stringRedisTemplate.convertAndSend(RedisMessageConfig.SHOP_CACHE_INVALIDATE_CHANNEL, key);
-        log.debug("已删除商铺缓存并广播失效，key = {}", key);
+        log.debug("更新后已写入逻辑过期的新值并广播清除 L1，key = {}", key);
     }
 
 

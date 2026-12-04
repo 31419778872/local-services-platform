@@ -1,7 +1,6 @@
 package com.hmdp.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.util.StrUtil;
 import com.hmdp.config.SeckillMetrics;
 import com.hmdp.dto.Result;
 import com.hmdp.entity.VoucherOrder;
@@ -34,7 +33,6 @@ import javax.annotation.Resource;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
@@ -215,12 +213,16 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     public Result seckillVoucher(Long voucherId) {
         Long userId = UserHolder.getUser().getId();
         long orderId = redisIdWorker.nextId("order");
+        // traceId 随 Lua 脚本写入 Stream 消息：扣减与投递在同一脚本内原子完成，
+        // 异步消费线程从消息中恢复链路 ID
+        String traceId = TraceContext.getTraceId();
         Long result = stringRedisTemplate.execute(
                 seckill_script,
                 Collections.emptyList(),
                 voucherId.toString(),
                 userId.toString(),
-                String.valueOf(orderId)
+                String.valueOf(orderId),
+                traceId == null ? "" : traceId
         );
         int r = result.intValue();
         if (r != 0) {
@@ -229,25 +231,11 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         }
         seckillMetrics.recordResult("created");
 
-        VoucherOrder voucherOrder = new VoucherOrder();
-        voucherOrder.setId(orderId);
-        voucherOrder.setUserId(userId);
-        voucherOrder.setVoucherId(voucherId);
-
+        // 超时关单条目仍由应用侧投递（Redisson 内部协议不便放进 Lua），与消息投递非原子；
+        // 条目丢失属于"漏关单"缺口，需由超时订单扫描任务兜底
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
             @Override
             public void afterCommit() {
-                Map<String, String> map = new HashMap<>();
-                map.put("id", voucherOrder.getId().toString());
-                map.put("userId", voucherOrder.getUserId().toString());
-                map.put("voucherId", voucherOrder.getVoucherId().toString());
-                // 透传链路 ID，异步订单消费线程据此继续输出同一条链路日志
-                String traceId = TraceContext.getTraceId();
-                if (StrUtil.isNotBlank(traceId)) {
-                    map.put(TraceContext.TRACE_ID, traceId);
-                }
-                stringRedisTemplate.opsForStream().add("stream.orders", map);
-
                 RBlockingQueue<Long> blockingQueue = redissonClient.getBlockingQueue("order:timeout");
                 RDelayedQueue<Long> delayedQueue = redissonClient.getDelayedQueue(blockingQueue);
                 delayedQueue.offer(orderId, 15, TimeUnit.SECONDS);
@@ -261,7 +249,12 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     @Override
     public void createVoucher(VoucherOrder voucherOrder) {
         Long userId = voucherOrder.getUserId();
-        Integer count = query().eq("user_id", userId).eq("voucher_id", voucherOrder.getVoucherId()).count();
+        // 只统计有效订单（1 未支付、2 已支付）：已关单/已取消/已退款的订单不阻止用户重新抢购
+        Integer count = query()
+                .eq("user_id", userId)
+                .eq("voucher_id", voucherOrder.getVoucherId())
+                .in("status", 1, 2)
+                .count();
         if (count > 0) {
             return;
         }
@@ -273,6 +266,8 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return;
         }
         save(voucherOrder);
+        log.info("异步订单落库成功，orderId={}，voucherId={}，userId={}",
+                voucherOrder.getId(), voucherOrder.getVoucherId(), userId);
     }
 
     @Override
