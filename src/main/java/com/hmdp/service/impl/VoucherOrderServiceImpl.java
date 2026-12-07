@@ -17,6 +17,7 @@ import org.redisson.api.RBlockingQueue;
 import org.redisson.api.RDelayedQueue;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.stream.*;
@@ -31,14 +32,23 @@ import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import javax.annotation.Resource;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
 
+import static com.hmdp.utils.RedisConstants.LOCK_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_CONSUMER;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_DLQ_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_GROUP;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_RETRY_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_RETRY_TTL_HOURS;
 
 @Service
 @Slf4j
@@ -65,6 +75,18 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private static final DefaultRedisScript<Long> RESTORE_SECKILL_SCRIPT;
 
     private volatile boolean stopFlag = false;
+
+    /**
+     * pending-list 中单条消息的最大重试次数，超过后转入死信流
+     */
+    @Value("${hmdp.seckill.consumer.max-retry:3}")
+    private int maxRetry;
+
+    /**
+     * 消费空闲时兜底扫描 pending-list 的间隔（毫秒）
+     */
+    @Value("${hmdp.seckill.consumer.pending-scan-interval-ms:60000}")
+    private long pendingScanIntervalMs;
 
     static {
         seckill_script = new DefaultRedisScript<>();
@@ -102,18 +124,23 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     }
 
     private class VoucherOrderHandler implements Runnable {
-        String queueName = "stream.orders";
+        String queueName = SECKILL_STREAM_KEY;
+        private long lastPendingScanAt = System.currentTimeMillis();
 
         @Override
         public void run() {
+            // 启动时先扫一遍 PEL：上次进程退出时“已投递未 ACK”的消息，
+            // 不会因为之后一直没出现新异常而永远滞留
+            handlePendingList();
             while (!stopFlag && !Thread.currentThread().isInterrupted()) {
                 try {
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
-                            Consumer.from("g1", "c1"),
+                            Consumer.from(SECKILL_STREAM_GROUP, SECKILL_STREAM_CONSUMER),
                             StreamReadOptions.empty().count(1).block(Duration.ofSeconds(2)),
                             StreamOffset.create(queueName, ReadOffset.lastConsumed())
                     );
                     if (list == null || list.isEmpty()) {
+                        scanPendingListIfIdle();
                         continue;
                     }
                     MapRecord<String, Object, Object> record = list.get(0);
@@ -126,16 +153,24 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     TraceContext.setUserId(voucherOrder.getUserId());
                     try {
                         handleVoucherOrder(voucherOrder);
-                        stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                        stringRedisTemplate.opsForStream().acknowledge(queueName, SECKILL_STREAM_GROUP, record.getId());
                     } finally {
                         TraceContext.clear();
                     }
                 } catch (RedissonShutdownException | DataAccessException e) {
+                    // NOGROUP 也是 DataAccessException：消费组未创建时不能当作 Redis 故障退出
+                    if (isNoGroupError(e)) {
+                        log.warn("消费组 {} 尚未创建，休眠后重试；可执行 XGROUP CREATE {} {} 0 MKSTREAM 初始化",
+                                SECKILL_STREAM_GROUP, SECKILL_STREAM_KEY, SECKILL_STREAM_GROUP);
+                        sleepQuietly(1000);
+                        continue;
+                    }
                     log.warn("Redis 连接异常或 Redisson 已关闭，主消费线程退出。", e);
                     break;
                 } catch (Exception e) {
                     if (!stopFlag && !Thread.currentThread().isInterrupted()) {
                         log.error("处理订单异常", e);
+                        lastPendingScanAt = System.currentTimeMillis();
                         handlePendingList();
                     } else {
                         log.warn("接收到关闭信号，不再处理订单异常。");
@@ -145,19 +180,48 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             log.info("主消费线程正常退出。");
         }
 
+        /**
+         * 空闲时按固定间隔兜底扫一遍 PEL：覆盖“消息处理成功但 ACK 丢失”等
+         * 不会触发异常分支的滞留路径
+         */
+        private void scanPendingListIfIdle() {
+            if (System.currentTimeMillis() - lastPendingScanAt < pendingScanIntervalMs) {
+                return;
+            }
+            lastPendingScanAt = System.currentTimeMillis();
+            handlePendingList();
+        }
+
+        /**
+         * 处理 PEL（pending-list）：按 consumer 归属读取“已投递但未 ACK”的消息。
+         * 同一条消息每失败一次累加重试次数，超过 maxRetry 转入死信流并 ACK，
+         * 避免一条毒消息永久阻塞队列头
+         */
         private void handlePendingList() {
+            int handled = 0;
             while (!stopFlag && !Thread.currentThread().isInterrupted()) {
+                MapRecord<String, Object, Object> record = null;
+                long retry = 0;
                 try {
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
-                            Consumer.from("g1", "c1"),
+                            Consumer.from(SECKILL_STREAM_GROUP, SECKILL_STREAM_CONSUMER),
                             StreamReadOptions.empty().count(1),
                             StreamOffset.create(queueName, ReadOffset.from("0"))
                     );
                     if (list == null || list.isEmpty()) {
-                        log.info("pending-list 处理完毕，退出。");
                         break;
                     }
-                    MapRecord<String, Object, Object> record = list.get(0);
+                    record = list.get(0);
+                    handled++;
+                    String messageId = record.getId().getValue();
+                    retry = incrRetryCount(messageId);
+                    if (retry > maxRetry) {
+                        // 超过重试上限：转死信 + ACK 原消息，这条不再占用 PEL
+                        moveToDeadLetter(record, retry);
+                        stringRedisTemplate.opsForStream().acknowledge(queueName, SECKILL_STREAM_GROUP, record.getId());
+                        clearRetryCount(messageId);
+                        continue;
+                    }
                     Map<Object, Object> value = record.getValue();
                     VoucherOrder voucherOrder = BeanUtil.fillBeanWithMap(value, new VoucherOrder(), true);
                     // pending-list 重试同样恢复 traceId
@@ -167,44 +231,103 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                     TraceContext.setUserId(voucherOrder.getUserId());
                     try {
                         handleVoucherOrder(voucherOrder);
-                        stringRedisTemplate.opsForStream().acknowledge(queueName, "g1", record.getId());
+                        stringRedisTemplate.opsForStream().acknowledge(queueName, SECKILL_STREAM_GROUP, record.getId());
+                        clearRetryCount(messageId);
                     } finally {
                         TraceContext.clear();
                     }
                 } catch (RedissonShutdownException | DataAccessException e) {
+                    if (isNoGroupError(e)) {
+                        log.warn("消费组 {} 不存在，PEL 必然为空，跳过 pending-list 扫描", SECKILL_STREAM_GROUP);
+                        break;
+                    }
                     log.warn("Redis 连接异常或 Redisson 已关闭，pending-list 处理线程退出。", e);
                     break;
                 } catch (Exception e) {
                     if (!stopFlag && !Thread.currentThread().isInterrupted()) {
-                        log.error("处理pending-list异常", e);
-                        try {
-                            Thread.sleep(20);
-                        } catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                            break;
-                        }
+                        log.error("处理 pending-list 异常，messageId={}，已重试 {} 次",
+                                record == null ? "-" : record.getId().getValue(), retry, e);
+                        sleepQuietly(20);
                     } else {
                         log.warn("接收到关闭信号，不再处理 pending-list。");
                         break;
                     }
                 }
             }
-            log.info("pending-list 处理线程正常退出。");
+            if (handled > 0) {
+                log.info("pending-list 本轮处理 {} 条消息后退出", handled);
+            }
         }
     }
 
     private void handleVoucherOrder(VoucherOrder voucherOrder) {
         Long userId = voucherOrder.getUserId();
-        RLock lock = redissonClient.getLock("lock:order:" + userId);
+        // 锁按 userId + voucherId 分桶：同一用户抢不同券不应互相干扰，
+        // 同一用户同一券的重复消息才会被串行化，再由幂等查询拦下
+        RLock lock = redissonClient.getLock(LOCK_ORDER_KEY + userId + ":" + voucherOrder.getVoucherId());
         boolean islock = lock.tryLock();
         if (!islock) {
-            log.error("不允许重复下单，用户ID: {}", userId);
+            log.warn("同用户同券的订单正在处理中，本条消息按重复处理。用户ID: {}，券ID: {}，订单ID: {}",
+                    userId, voucherOrder.getVoucherId(), voucherOrder.getId());
             return;
         }
         try {
             self.createVoucher(voucherOrder);
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * 累加消息重试次数：只有进入 pending-list 重试才会计数
+     */
+    private long incrRetryCount(String messageId) {
+        Long count = stringRedisTemplate.opsForHash().increment(SECKILL_STREAM_RETRY_KEY, messageId, 1L);
+        // 整个 Hash 统一续期，异常退出残留的 field 会随 Hash 一起过期
+        stringRedisTemplate.expire(SECKILL_STREAM_RETRY_KEY, SECKILL_STREAM_RETRY_TTL_HOURS, TimeUnit.HOURS);
+        return count == null ? 1L : count;
+    }
+
+    private void clearRetryCount(String messageId) {
+        stringRedisTemplate.opsForHash().delete(SECKILL_STREAM_RETRY_KEY, messageId);
+    }
+
+    /**
+     * 转入死信流：保留原始消息体 + 重试次数 + 失败时间，便于排查后人工回放
+     */
+    private void moveToDeadLetter(MapRecord<String, Object, Object> record, long retry) {
+        Map<String, String> body = new HashMap<>();
+        record.getValue().forEach((k, v) -> body.put(String.valueOf(k), String.valueOf(v)));
+        body.put("retryCount", String.valueOf(retry));
+        body.put("failedAt", LocalDateTime.now().toString());
+        body.put("sourceId", record.getId().getValue());
+        StringRecord dlqRecord = StreamRecords.newRecord().in(SECKILL_STREAM_DLQ_KEY).ofStrings(body);
+        stringRedisTemplate.opsForStream().add(dlqRecord);
+        seckillMetrics.recordDeadLetter("moved");
+        log.error("订单消息超过最大重试次数（{} 次），已转入死信流 {}，messageId={}，orderId={}，userId={}",
+                retry, SECKILL_STREAM_DLQ_KEY, record.getId().getValue(), body.get("id"), body.get("userId"));
+    }
+
+    /**
+     * 消费组尚未创建时 XREADGROUP 会报 NOGROUP，这种情况 PEL 必然为空
+     */
+    private boolean isNoGroupError(Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            String msg = cause.getMessage();
+            if (msg != null && msg.contains("NOGROUP")) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

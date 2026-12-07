@@ -36,6 +36,9 @@ hmdp:
       interval-ms: 60000 # 两轮对账之间的间隔（毫秒）
       initial-delay-ms: 30000 # 应用启动后首次对账延迟（毫秒）
       grace-ms: 120000 # 同一差异持续超过该时长才修正，容忍下单消息在途
+    consumer:
+      max-retry: 3 # pending-list 中单条消息的最大重试次数，超过后转入死信流
+      pending-scan-interval-ms: 60000 # 消费空闲时兜底扫描 pending-list 的间隔（毫秒）
 logging:
   level:
     com.hmdp: debug

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
  * 1. hmdp_seckill_requests_total{result=created|out_of_stock|duplicate} 秒杀结果计数
  * 2. hmdp_seckill_blocked_total{type=...} 限流/熔断/降级兜底次数
  * 3. hmdp_seckill_reconcile_total{action=...} 定时对账修正次数
+ * 4. hmdp_seckill_dead_letter_total{action=...} 转入死信流的消息数
  * 访问 /actuator/prometheus 即可抓取
  */
 @Component
@@ -48,6 +49,17 @@ public class SeckillMetrics {
     public void recordReconcile(String action) {
         Counter.builder("hmdp.seckill.reconcile")
                 .description("秒杀库存/标记对账修正次数")
+                .tag("action", action)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    /**
+     * 记录一条因超过最大重试次数而转入死信流的订单消息
+     */
+    public void recordDeadLetter(String action) {
+        Counter.builder("hmdp.seckill.dead_letter")
+                .description("超过最大重试次数转入死信流的订单消息数")
                 .tag("action", action)
                 .register(meterRegistry)
                 .increment();

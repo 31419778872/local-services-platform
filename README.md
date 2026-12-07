@@ -12,8 +12,8 @@
 
 | 方向 | 解决的问题 | 核心手段 |
 |---|---|---|
-| 秒杀链路 | 超卖、重复下单、DB 被打穿 | Redis Lua 原子预扣 → Stream 异步下单 → 消费端三层兜底 |
-| 多级缓存 | 读性能与多实例缓存一致性 | Caffeine → Redis → MySQL 三级读取，逻辑过期 + 锁重建，双删 + Pub/Sub 广播 |
+| 秒杀链路 | 超卖、重复下单、DB 被打穿 | Redis Lua 原子预扣与投递（含 traceId）→ Stream 异步下单 → 消费端多层兜底 → 定时对账校准 |
+| 多级缓存 | 读性能与多实例缓存一致性 | Caffeine → Redis → MySQL 三级读取，逻辑过期 + 锁重建，更新写逻辑过期新值 + Pub/Sub 广播 |
 | 稳定性 | 流量突刺、下游抖动 | Sentinel 接口限流 + 热点参数限流 + 熔断降级 |
 | 可观测性 | 异步链路问题难以定位 | MDC traceId 全链路串联 + Actuator/Prometheus 业务指标 |
 
@@ -59,26 +59,28 @@ flowchart TB
 ```mermaid
 flowchart LR
     S["POST /voucher-order/seckill/{id}"] --> G["Sentinel<br/>接口 QPS · 热点参数 · 熔断"]
-    G --> L["Redis Lua 原子执行<br/>库存校验 · 一人一单 · 扣减 · 投递消息"]
+    G --> L["Redis Lua 原子执行<br/>库存校验 · 一人一单 · 扣减 · 投递消息（含 traceId）"]
     L -->|"return 1"| R1["库存不足"]
     L -->|"return 2"| R2["不能重复下单"]
     L -->|"return 0"| Q["返回 orderId（不等待 DB）"]
     L --> X["Stream stream.orders"]
-    X --> CS["消费线程<br/>Redisson 锁 + 幂等查询 + 条件更新"]
+    X --> CS["消费线程<br/>Redisson 锁 + 有效订单幂等 + 条件更新"]
     CS --> DB[("MySQL")]
     Q --> DL["Redisson 延迟队列 15s"]
-    DL --> CL["未支付：status 1 → 3<br/>恢复库存"]
+    DL --> CL["未支付：status 1 → 3<br/>Lua 回补 Redis 库存/标记"]
     CL --> DB
+    CL --> RC["SeckillReconcileTask<br/>DB 为准定时对账"]
 ```
 
-**四层防护依次挡什么：**
+**五层防护依次挡什么：**
 
 | 层 | 手段 | 挡住的问题 |
 |---|---|---|
 | 入口 | Sentinel 三类规则 | 刷接口、单个商品被打爆、下游变慢拖垮线程池 |
-| Redis | Lua 原子脚本 | 超卖、重复下单（入口层） |
-| 消费 | Stream 消费组 + Redisson 锁 + 幂等 + `stock > 0` 条件更新 | 消息重投、多实例并发消费、DB 扣成负数 |
-| 兜底 | Redisson 延迟队列关单 | 未支付订单长期占用库存 |
+| Redis | Lua 原子脚本（扣减与投递一体） | 超卖、重复下单（入口层）、扣了库存没消息 |
+| 消费 | Stream 消费组 + Redisson 锁 + 有效订单幂等 + `stock > 0` 条件更新 | 消息重投、多实例并发消费、DB 扣成负数 |
+| 兜底 | Redisson 延迟队列关单 + Lua 回补库存/标记 | 未支付订单长期占用库存 |
+| 对账 | `SeckillReconcileTask` 以 DB 为准校准 | 消息彻底丢失、消费静默降级导致的长期偏差 |
 
 ### 商铺查询三级缓存
 
@@ -96,7 +98,7 @@ flowchart LR
     L2 -->|"空串（2 分钟）"| NULL["返回 null<br/>防穿透"]
 ```
 
-**写链路（Cache Aside）：** 事务内先更新 MySQL，再删本机 L1 → 删 Redis L2 → 通过频道 `cache:invalidate:shop` 广播，其余实例收到后删各自 L1，TTL 兜底广播丢失。
+**写链路（逻辑过期标记）：** 事务提交后（afterCommit）先更新 MySQL，再把**新值**以"已逻辑过期"的 `RedisData` 写回 L2（不删 key），然后清本机 L1 → 通过频道 `cache:invalidate:shop` 广播，其余实例收到后删各自 L1；读请求命中过期标记时立即返回新值，并由抢锁线程异步重置 TTL。写 Redis 失败时降级删除 key，TTL 兜底广播丢失。
 
 **参数表：**
 
@@ -121,7 +123,7 @@ flowchart LR
 ```
 
 - **traceId**：入口复用上游 `X-Trace-Id`（正则 `^[A-Za-z0-9_-]{1,64}$` 白名单校验防日志注入），无则生成 UUID，响应头回写，`finally` 清理防线程复用串链；异步场景 traceId 随消息体透传，超时线程使用 `timeout-{orderId}`。
-- **自定义指标**：`hmdp_seckill_requests_total`（标签 `result=created/out_of_stock/duplicate`）、`hmdp_seckill_blocked_total`（标签 `type=FlowException/...`）。标签只放有限枚举，避免基数爆炸。
+- **自定义指标**：`hmdp_seckill_requests_total`（标签 `result=created/out_of_stock/duplicate`）、`hmdp_seckill_blocked_total`（标签 `type=FlowException/...`）、`hmdp_seckill_reconcile_total`（标签 `action=marker_added/marker_removed/stock_fixed`）。标签只放有限枚举，避免基数爆炸。
 - **日志**：Logback 按天滚动，ERROR 独立落盘。
 
 ---
@@ -164,7 +166,7 @@ mvn spring-boot:run          mvn spring-boot:run -Dspring-boot.run.arguments=--h
 4. **为什么用延迟队列而不是定时扫表**：扫表有延迟且全表有压力；延迟队列到点按订单维度触发，天然精准。
 5. **优雅停机**：`stopFlag + shutdown + awaitTermination`，让消费线程处理完当前消息再退出，避免关闭瞬间丢单。
 
-**已知边界（主动说明）：** Redis Lua 没有事务回滚，脚本中 `xadd` 若失败，前面的扣减已生效，会出现「库存被扣但下单失败」，当前实现靠人工补偿，生产环境应先判空并对账；`seckill:stock:{id}` 需预热；当前 Stream 与延迟队列均为单消费线程，扩展需要多消费者 + 分片。
+**已知边界（主动说明）：** Redis Lua 没有事务回滚——`xadd` 失败或进程在投递后崩溃时，预扣已生效但可能没有消息，由 `SeckillReconcileTask` 以 DB 为准定时对账收敛（宽限期 + CAS，误判窗口约两轮）；库存 key 不存在已做 nil 防护；`seckill:stock:{id}` 需预热；Stream 与延迟队列均为单消费线程且无死信，一条毒消息会阻塞队列头；延迟队列条目丢失导致的「漏关单」尚无兜底扫描任务。
 
 ### 缓存：三个经典问题与对应手段
 
@@ -172,16 +174,16 @@ mvn spring-boot:run          mvn spring-boot:run -Dspring-boot.run.arguments=--h
 |---|---|---|
 | 穿透 | Redis 空串，2 分钟 | 空值不写 L1：随机 id 不应占用 JVM 内存、挤掉热点 |
 | 击穿 | 逻辑过期 + 锁异步重建 | 读请求返回旧值不阻塞；`SETNX + UUID` 抢锁，Lua 比对 value 释放防止误删；锁内双重检查 |
-| 一致性 | Cache Aside + 双删 + Pub/Sub | 先更新 DB 再删缓存；删除顺序 L1 → L2 → 广播；Pub/Sub 可能丢，靠 L1 TTL 兜底 |
+| 一致性 | 写逻辑过期新值 + Pub/Sub | afterCommit 写回新值（不删 key）、清 L1、广播；读命中过期标记立即返回新值并异步重建；Pub/Sub 可能丢，靠 L1 TTL 兜底 |
 
 **设计取舍：**
 
-- **删缓存而不是更新缓存**：删除幂等、只有一份真相；更新需要拼装完整数据，且并发写可能用旧值覆盖新值。
-- **先更新 DB 再删缓存**：反过来会出现「缓存已删、事务未提交」，读请求把旧值回填并长期驻留。
+- **写逻辑过期新值而不是删缓存**：删 key 会让并发读瞬间回源重建，产生空洞与旧值回填窗口；写「新值 + 已过期时间」保证读永远命中且立即看到新值，刷 TTL 交给抢锁线程。
+- **缓存动作放在 afterCommit**：事务回滚就不该动缓存，避免「缓存已改、DB 回滚」的不一致。
 - **选 Caffeine 而不是 Guava Cache / ConcurrentHashMap**：Guava 已停止演进；裸 `ConcurrentHashMap` 无容量上限、无淘汰、无过期，等于内存泄漏。
 - **Pub/Sub 而不是 MQ**：本地缓存失效是「尽力而为、可丢、低延迟」的场景，丢一条的代价只是该实例在 TTL 内读旧值，不值得引入 MQ。
 
-**一致性边界：** 删除发生在事务提交前，存在极小窗口读到旧值并回填（改进方向是 `afterCommit`）；广播可能丢失；逻辑过期重建期间返回旧值。整体是**最终一致**，不是强一致。
+**一致性边界：** 更新前已启动的重建线程可能用旧值覆盖新标记（靠 TTL/下一轮更新收敛）；广播可能丢失，多实例 L1 最长 10 分钟脏数据（仅展示字段可接受，价格/库存类字段需缩短 TTL 或版本号拉取）；逻辑过期重建期间返回旧值。整体是**最终一致**，不是强一致。
 
 ### 稳定性：Sentinel 三层规则
 
@@ -241,12 +243,14 @@ mvn spring-boot:run -Dspring-boot.run.jvmArguments="-Dserver.port=8082 -Dcsp.sen
 src/main/java/com/hmdp/
 ├── config/          # Caffeine、Redisson、Sentinel、Redis Pub/Sub、TraceIdFilter、业务指标
 ├── controller/      # 商铺、秒杀、订单、笔记、关注、上传
-├── service/impl/    # 业务实现：秒杀下单与消费线程、超时关单、三级缓存读写
+├── service/         # 对账任务 SeckillReconcileTask、超时关单 OrderTimeoutService
+├── service/impl/    # 业务实现：秒杀下单与消费线程、三级缓存读写
 ├── listener/        # Redis 广播监听：删除本机 L1
 ├── utils/           # CacheClient（逻辑过期 + 锁）、RedisConstants、TraceContext、分布式锁
 └── mapper/          # MyBatis-Plus Mapper
 src/main/resources/
-├── seckill.lua      # 秒杀原子脚本
+├── seckill.lua      # 秒杀原子脚本（扣减 + 投递，含 traceId）
+├── restore_seckill.lua  # 关单回补库存/标记
 ├── unlock.lua       # 锁安全释放
 ├── logback-spring.xml
 └── db/hmdp.sql      # 建表与初始数据
@@ -259,6 +263,6 @@ tools/
 
 ## 后续规划
 
-- Lua 投递与 `afterCommit` 投递当前是冗余双保险，计划合并为单一投递入口，消除重复消息。
+- 为超时关单增加兜底扫描任务：Redisson 延迟队列条目丢失（如整机断电）时，按 `status=1 AND create_time < now-15s` 补关单。
 - 关单状态机目前只有 `1 → 3`，缺少支付回调、退款等完整流转。
 - 引入 Grafana 面板与告警规则，把已暴露的指标真正用起来。

@@ -26,6 +26,24 @@ public class RedisConstants {
     public static final String SECKILL_STOCK_KEY = "seckill:stock:";
     public static final String SECKILL_ORDER_KEY = "seckill:order:";
     public static final String SECKILL_RECONCILE_LOCK_KEY = "lock:seckill:reconcile";
+
+    public static final String LOCK_ORDER_KEY = "lock:order:";
+
+    /**
+     * 订单消息队列（Redis Stream）及其消费组/消费者
+     */
+    public static final String SECKILL_STREAM_KEY = "stream.orders";
+    public static final String SECKILL_STREAM_GROUP = "g1";
+    public static final String SECKILL_STREAM_CONSUMER = "c1";
+    /**
+     * 死信流：超过最大重试次数的消息转存于此，不再占用 PEL 阻塞队列头
+     */
+    public static final String SECKILL_STREAM_DLQ_KEY = "stream.orders.dlq";
+    /**
+     * 消息重试计数（Hash：field = 消息ID，value = 重试次数）
+     */
+    public static final String SECKILL_STREAM_RETRY_KEY = "stream:orders:retry";
+    public static final Long SECKILL_STREAM_RETRY_TTL_HOURS = 24L;
     public static final String BLOG_LIKED_KEY = "blog:liked:";
     public static final String FEED_KEY = "feed:";
     public static final String SHOP_GEO_KEY = "shop:geo:";
