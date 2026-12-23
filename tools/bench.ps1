@@ -1,5 +1,5 @@
 param(
-    [string]$Url = "http://localhost:8081/shop/1",
+    [string]$Url = "http://localhost:8083/shop/1",
     [int]$Threads = 8,
     [int]$PerThread = 300,
     [int]$Warmup = 100,

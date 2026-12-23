@@ -35,3 +35,8 @@ build/
 
 ### 本地文档（仅保留在工作区，不纳入版本管理）###
 docs/
+
+### 压测临时产物（登录 token、JMeter 结果文件）###
+tools/perf/tokens-*.csv
+tools/perf/*.jtl
+*.jtl

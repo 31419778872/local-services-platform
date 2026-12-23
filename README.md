@@ -165,7 +165,7 @@ mvn spring-boot:run          mvn spring-boot:run -Dspring-boot.run.arguments=--h
 
 | 指标 | L1 开启 | L1 关闭 | 变化 |
 |---|---|---|---|
-| Redis GET（每轮 2400 请求） | 0（仅预热回源 1 次） | 2500 | **-100%** |
+| Redis GET（每轮 2400 请求） | 0（冷启动首次回源 1 次，预热后计量 0 次） | 2500 | **-100%** |
 | QPS | 3934 | 3270 | **+20.3%** |
 | 平均耗时 | 2.00 ms | 2.41 ms | -17.0% |
 | P95 | 4.93 ms | 6.20 ms | -20.5% |
@@ -175,7 +175,7 @@ mvn spring-boot:run          mvn spring-boot:run -Dspring-boot.run.arguments=--h
 
 - 压测在本机完成，客户端 / 应用 / Redis / MySQL 同机部署，Redis 往返延迟远低于生产环境，因此耗时收益被低估——L1 真正省掉的是生产环境的网络 RTT。
 - 8 线程 × 300 次 = 2400 次请求，热点 key，预热 100 次后计量，每组连续 3 轮取中位数，关闭 DEBUG 日志。
-- Redis GET 2500 = 100 次预热 + 2400 次正式请求（L1 关闭时每请求一次 GET）。
+- Redis GET 口径：L1 关闭时每个请求都要读 Redis，2500 = 100 次预热 + 2400 次正式请求；L1 开启时冷启动后的第一次请求必然 miss L1、访问 Redis 1 次并回填 Caffeine，之后（包括 2400 次正式请求）均命中 L1，不再访问 Redis。表中 L1 开启记 0 是「预热之后、2400 次正式请求」的口径（若压测前已访问过该接口，整轮 commandstats 增量也是 0）；若从完全冷启动统计整轮增量，则为 1 次。
 - 秒杀接口不做吞吐/RT 宣称，仅用 JMeter 验证限流与库存一致性（见下）。
 
 压测工具位于 `tools/ShopBench.java`（JDK 11+ 单文件源码启动，零外部依赖）与 `tools/bench.ps1`。
@@ -205,7 +205,25 @@ mvn spring-boot:run          mvn spring-boot:run -Dspring-boot.run.arguments=--h
 
 **口径说明：** 各场景为独立线程组串行执行，表中 QPS 是组内吞吐而非全站并发能力；同机部署时 JMeter 与应用争抢 CPU，数据只用于横向对比。秒杀数据用于验证「限流兜底 + 不超卖 + 关单补偿」，不代表生产容量。
 
-JMeter 计划位于 `tools/perf/perf-read.jmx`、`tools/perf/perf-seckill.jmx`（原项目工具，注意把计划中的端口改为 8083）。
+### 在当前项目复跑 JMeter
+
+两个计划已按当前项目改好默认值：`host=localhost`、`port=8083`（直连单实例），CSV 改为计划同目录的相对路径，秒杀路径改为 `/voucher-order/seckill/${voucherId}`（默认 `102`）；农场随机详情范围改为 `1~14`、名称搜索关键字改为「农场」。变量都可用 `-J` 覆盖，无需改文件：
+
+```powershell
+# 1. 准备登录 token（tokens-common 20 个 / tokens-seckill-a 10 个 / tokens-seckill-b 50 个）
+powershell -ExecutionPolicy Bypass -File tools\perf\gen-tokens.ps1
+# 压云服务器时（经 Nginx 80 访问，同时通过 SSH 查询服务器 Redis 验证码）
+powershell -ExecutionPolicy Bypass -File tools\perf\gen-tokens.ps1 -BaseUrl http://47.111.158.57 -RemoteSsh root@47.111.158.57 -SshKeyFile D:\java.pem
+
+# 2. 运行（直连 8083；压本机 Nginx 用 -Jport=8088，压云服务器用 -Jhost=47.111.158.57 -Jport=80）
+jmeter -n -t tools\perf\perf-read.jmx    -Jhost=localhost -Jport=8083 -l tools\perf\read-result.jtl
+jmeter -n -t tools\perf\perf-seckill.jmx -Jhost=localhost -Jport=8083 -JvoucherId=102 -l tools\perf\seckill-result.jtl
+```
+
+- **登录态**：`gen-tokens.ps1` 走真实登录流程 `POST /user/code?phone=...` → 从 Redis db1 读 `login:code:{phone}` → `POST /user/login` → `GET /user/me` 取 `userId`，写入 `tools/perf/tokens-*.csv`（两列 `token,userId`，首行表头，计划里 `ignoreFirstLine=true`）。默认从 `13800000001` 起连续 80 个手机号，首次登录会自动注册用户；本地 Redis 非默认端口/路径可用 `-RedisPort/-RedisDb/-RedisCli` 指定。token 在 Redis 中有效期 36000 分钟，Redis 被清空或换库后需重新生成。CSV 已加入 `.gitignore`，不会提交 token。
+- **秒杀券 id**：当前项目秒杀券为 `102 / 104 / 107 / 114 / 119`（库存 100 / 80 / 60 / 200 / 120），计划默认压 `102`。不要把 `voucherId` 换成不存在的券或普通券，否则 Redis 无 `seckill:stock:{id}`，会按库存不足处理。
+- **重复跑秒杀**：一人一单标记 `seckill:order:{id}` 会在 15 秒超时关单后自动回补库存并清除，等待 15 秒即可复跑；也可手动执行 `redis-cli -p 6380 -n 1 DEL seckill:order:102` 与 `SET seckill:stock:102 100` 重置。瞬时冲击（TG09）会触发热点参数限流（同一券默认 20 QPS），属于预期行为。
+- **压测 Nginx**：双实例共享同一 Redis db1，token 只需生成一次；`perf-read.jmx` 的 `/user/me` 依赖 `tokens-common.csv`，缺 token 会返回 401 并让 JSONPath 断言失败。
 
 ---
 
@@ -359,10 +377,11 @@ src/main/resources/
 └── db/farm_groupbuy.sql  # 建库 + 建表 + 农产品示例数据 + Redis 预热提示
 tools/
 ├── ShopBench.java   # 零依赖压测客户端
-├── bench.ps1        # A/B 压测脚本
-└── perf/            # JMeter 模块压测计划（原项目工具，注意改端口为 8083）
+├── bench.ps1        # A/B 压测脚本（默认目标 http://localhost:8083/shop/1）
+└── perf/            # JMeter 模块压测（默认 8083，可用 -Jhost/-Jport/-JvoucherId 覆盖）
     ├── perf-read.jmx
-    └── perf-seckill.jmx
+    ├── perf-seckill.jmx
+    └── gen-tokens.ps1  # 批量登录生成 tokens-*.csv（token,userId）
 nginx/
 ├── farm-groupbuy.conf  # 本机 Windows Nginx 负载均衡配置（监听 8088）
 └── docker.conf         # 容器内 Nginx 配置（80 端口轮询 app1/app2）
