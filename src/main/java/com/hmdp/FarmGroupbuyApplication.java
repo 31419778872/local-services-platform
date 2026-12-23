@@ -10,10 +10,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableAspectJAutoProxy
 @MapperScan("com.hmdp.mapper")
 @SpringBootApplication
-public class HmDianPingApplication {
+public class FarmGroupbuyApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(HmDianPingApplication.class, args);
+        SpringApplication.run(FarmGroupbuyApplication.class, args);
     }
 
 }

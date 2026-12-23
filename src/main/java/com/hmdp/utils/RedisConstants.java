@@ -30,11 +30,12 @@ public class RedisConstants {
     public static final String LOCK_ORDER_KEY = "lock:order:";
 
     /**
-     * 订单消息队列（Redis Stream）及其消费组/消费者
+     * 订单消息队列（Redis Stream）及其消费组/消费者名前缀
+     * 消费者名按实例区分：c1-{server.port}，避免多实例共用同一 PEL
      */
     public static final String SECKILL_STREAM_KEY = "stream.orders";
     public static final String SECKILL_STREAM_GROUP = "g1";
-    public static final String SECKILL_STREAM_CONSUMER = "c1";
+    public static final String SECKILL_STREAM_CONSUMER_PREFIX = "c1-";
     /**
      * 死信流：超过最大重试次数的消息转存于此，不再占用 PEL 阻塞队列头
      */

@@ -25,7 +25,18 @@ public class MvcConfig implements WebMvcConfigurer {
                         "/user/info",
                         "/shop/**",
                         "/shop-type/**",
-                        "/upload/**"
+                        "/upload/**",
+                        // 农产品团购前端静态资源放行
+                        "/",
+                        "/index.html",
+                        "/favicon.ico",
+                        "/favicon.svg",
+                        "/css/**",
+                        "/js/**",
+                        "/images/**",
+                        "/error",
+                        // 农场团购套餐为公开展示信息，未登录也可浏览
+                        "/voucher/list/**"
                 );
         registry.addInterceptor( refreshTokenIntercepter).addPathPatterns("/**").order(-1);
     }

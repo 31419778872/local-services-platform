@@ -1,0 +1,143 @@
+services:
+  mysql:
+    image: mysql:5.7
+    container_name: farm-groupbuy-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}   # 可在 .env 中覆盖为强密码
+      MYSQL_DATABASE: farm_groupbuy # 首次启动自动建库并导入脚本
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      # 去掉 NO_ZERO_DATE，否则 farm_groupbuy.sql 中 DEFAULT '0000-00-00 00:00:00' 建表报错
+      - --sql-mode=ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./src/main/resources/db/farm_groupbuy.sql:/docker-entrypoint-initdb.d/farm_groupbuy.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  redis:
+    image: redis:6.2-alpine
+    container_name: farm-groupbuy-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  # 一次性初始化容器：SET NX 预热秒杀库存（不会覆盖已有库存），并创建 Stream 消费组 g1
+  redis-init:
+    image: redis:6.2-alpine
+    container_name: farm-groupbuy-redis-init
+    restart: "no"
+    depends_on:
+      redis:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        for pair in 102:100 104:80 107:60 114:200 119:120; do
+          id=$${pair%%:*}
+          stock=$${pair##*:}
+          redis-cli -h redis -p 6379 -n 1 SET "seckill:stock:$$id" "$$stock" NX >/dev/null
+        done
+        redis-cli -h redis -p 6379 -n 1 XGROUP CREATE stream.orders g1 0 MKSTREAM >/dev/null 2>&1 || true
+        echo "Redis db1 preheated: 5 stock keys + stream group g1"
+
+  # 实例 A：8083，独立日志目录与 Stream 消费者名 c1-8083
+  app1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: farm-groupbuy-app:latest
+    container_name: farm-groupbuy-app1
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis-init:
+        condition: service_completed_successfully
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/farm_groupbuy?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}   # 与 MYSQL_ROOT_PASSWORD 保持一致
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      SPRING_REDIS_DATABASE: 1
+      SERVER_PORT: 8083
+      HMDP_SECKILL_CONSUMER_NAME: c1-8083
+      HMDP_UPLOAD_DIR: /app/imgs
+      JAVA_OPTS: "-Xms256m -Xmx512m -Duser.timezone=Asia/Shanghai -DLOG_HOME=/app/logs"
+    volumes:
+      - ./logs/8083:/app/logs
+      - ./imgs:/app/imgs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8083/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # 实例 B：8084，独立日志目录与 Stream 消费者名 c1-8084（避免与 A 共用 PEL）
+  app2:
+    image: farm-groupbuy-app:latest
+    container_name: farm-groupbuy-app2
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis-init:
+        condition: service_completed_successfully
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/farm_groupbuy?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=utf8"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-123456}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: 6379
+      SPRING_REDIS_DATABASE: 1
+      SERVER_PORT: 8084
+      HMDP_SECKILL_CONSUMER_NAME: c1-8084
+      HMDP_UPLOAD_DIR: /app/imgs
+      JAVA_OPTS: "-Xms256m -Xmx512m -Duser.timezone=Asia/Shanghai -DLOG_HOME=/app/logs"
+    volumes:
+      - ./logs/8084:/app/logs
+      - ./imgs:/app/imgs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8084/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # 对外统一入口：Nginx 轮询反代两个应用实例
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: farm-groupbuy-nginx
+    restart: unless-stopped
+    depends_on:
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/docker.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  mysql-data:
+  redis-data:

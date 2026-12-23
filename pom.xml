@@ -9,10 +9,10 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.hmdp</groupId>
-    <artifactId>hm-dianping</artifactId>
+    <artifactId>farm-groupbuy</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>hm-dianping</name>
-    <description>Demo project for Spring Boot</description>
+    <name>farm-groupbuy</name>
+    <description>农产品团购平台：农场展示、团购套餐、限时秒杀</description>
     <properties>
         <java.version>1.8</java.version>
     </properties>

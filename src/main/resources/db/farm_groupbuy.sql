@@ -1,24 +1,20 @@
 /*
- Navicat Premium Data Transfer
-
- Source Server         : local
- Source Server Type    : MySQL
- Source Server Version : 50622
- Source Host           : localhost:3306
- Source Schema         : hmdp
-
- Target Server Type    : MySQL
- Target Server Version : 50622
- File Encoding         : 65001
-
- Date: 14/03/2022 21:38:11
+ 农产品团购平台（farm-groupbuy）数据库初始化脚本
+ 由原黑马点评 hmdp.sql 改造而来：表结构与字段完全不变，仅业务示例数据替换为农场/农产品/团购券/秒杀券
+ 使用方式：mysql -uroot -p < farm_groupbuy.sql
+ 注意：导入后执行本文件末尾的 Redis 预热命令（db1），否则秒杀接口会返回"库存不足"
 */
 
+CREATE DATABASE IF NOT EXISTS `farm_groupbuy` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE `farm_groupbuy`;
+
 SET NAMES utf8mb4;
+-- 兼容 MySQL 8/9 默认严格模式：表结构中时间默认值 '0000-00-00 00:00:00' 在 NO_ZERO_DATE 下会建表失败
+SET SESSION sql_mode = 'NO_ENGINE_SUBSTITUTION';
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- ----------------------------
--- Table structure for tb_blog
+-- Table structure for tb_blog（农场食记/采摘游记）
 -- ----------------------------
 DROP TABLE IF EXISTS `tb_blog`;
 CREATE TABLE `tb_blog`  (
@@ -38,10 +34,10 @@ CREATE TABLE `tb_blog`  (
 -- ----------------------------
 -- Records of tb_blog
 -- ----------------------------
-INSERT INTO `tb_blog` VALUES (4, 4, 2, '无尽浪漫的夜晚丨在万花丛中摇晃着红酒杯🍷品战斧牛排🥩', '/imgs/blogs/7/14/4771fefb-1a87-4252-816c-9f7ec41ffa4a.jpg,/imgs/blogs/4/10/2f07e3c9-ddce-482d-9ea7-c21450f8d7cd.jpg,/imgs/blogs/2/6/b0756279-65da-4f2d-b62a-33f74b06454a.jpg,/imgs/blogs/10/7/7e97f47d-eb49-4dc9-a583-95faa7aed287.jpg,/imgs/blogs/1/2/4a7b496b-2a08-4af7-aa95-df2c3bd0ef97.jpg,/imgs/blogs/14/3/52b290eb-8b5d-403b-8373-ba0bb856d18e.jpg', '生活就是一半烟火·一半诗意<br/>手执烟火谋生活·心怀诗意以谋爱·<br/>当然<br/>\r\n男朋友给不了的浪漫要学会自己给🍒<br/>\n无法重来的一生·尽量快乐.<br/><br/>🏰「小筑里·神秘浪漫花园餐厅」🏰<br/><br/>\n💯这是一家最最最美花园的西餐厅·到处都是花餐桌上是花前台是花  美好无处不在\n品一口葡萄酒，维亚红酒马瑟兰·微醺上头工作的疲惫消失无际·生如此多娇🍃<br/><br/>📍地址:延安路200号(家乐福面)<br/><br/>🚌交通:地铁①号线定安路B口出右转过下通道右转就到啦～<br/><br/>--------------🥣菜品详情🥣---------------<br/><br/>「战斧牛排]<br/>\n超大一块战斧牛排经过火焰的炙烤发出阵阵香，外焦里嫩让人垂涎欲滴，切开牛排的那一刻，牛排的汁水顺势流了出来，分熟的牛排肉质软，简直细嫩到犯规，一刻都等不了要放入嘴里咀嚼～<br/><br/>「奶油培根意面」<br/>太太太好吃了💯<br/>我真的无法形容它的美妙，意面混合奶油香菇的香味真的太太太香了，我真的舔盘了，一丁点美味都不想浪费‼️<br/><br/><br/>「香菜汁烤鲈鱼」<br/>这个酱是辣的 真的绝好吃‼️<br/>鲈鱼本身就很嫩没什么刺，烤过之后外皮酥酥的，鱼肉蘸上酱料根本停不下来啊啊啊啊<br/>能吃辣椒的小伙伴一定要尝尝<br/><br/>非常可 好吃子🍽\n<br/>--------------🍃个人感受🍃---------------<br/><br/>【👩🏻‍🍳服务】<br/>小姐姐特别耐心的给我们介绍彩票 <br/>推荐特色菜品，拍照需要帮忙也是尽心尽力配合，太爱他们了<br/><br/>【🍃环境】<br/>比较有格调的西餐厅 整个餐厅的布局可称得上的万花丛生 有种在人间仙境的感觉🌸<br/>集美食美酒与鲜花为一体的风格店铺 令人向往<br/>烟火皆是生活 人间皆是浪漫<br/>', 1, 104, '2021-12-28 19:50:01', '2022-03-10 14:26:34');
-INSERT INTO `tb_blog` VALUES (5, 1, 2, '人均30💰杭州这家港式茶餐厅我疯狂打call‼️', '/imgs/blogs/4/7/863cc302-d150-420d-a596-b16e9232a1a6.jpg,/imgs/blogs/11/12/8b37d208-9414-4e78-b065-9199647bb3e3.jpg,/imgs/blogs/4/1/fa74a6d6-3026-4cb7-b0b6-35abb1e52d11.jpg,/imgs/blogs/9/12/ac2ce2fb-0605-4f14-82cc-c962b8c86688.jpg,/imgs/blogs/4/0/26a7cd7e-6320-432c-a0b4-1b7418f45ec7.jpg,/imgs/blogs/15/9/cea51d9b-ac15-49f6-b9f1-9cf81e9b9c85.jpg', '又吃到一家好吃的茶餐厅🍴环境是怀旧tvb港风📺边吃边拍照片📷几十种菜品均价都在20+💰可以是很平价了！<br>·<br>店名：九记冰厅(远洋店)<br>地址：杭州市丽水路远洋乐堤港负一楼（溜冰场旁边）<br>·<br>✔️黯然销魂饭（38💰）<br>这碗饭我吹爆！米饭上盖满了甜甜的叉烧 还有两颗溏心蛋🍳每一粒米饭都裹着浓郁的酱汁 光盘了<br>·<br>✔️铜锣湾漏奶华（28💰）<br>黄油吐司烤的脆脆的 上面洒满了可可粉🍫一刀切开 奶盖流心像瀑布一样流出来  满足<br>·<br>✔️神仙一口西多士士（16💰）<br>简简单单却超级好吃！西多士烤的很脆 黄油味浓郁 面包体超级柔软 上面淋了炼乳<br>·<br>✔️怀旧五柳炸蛋饭（28💰）<br>四个鸡蛋炸成蓬松的炸蛋！也太好吃了吧！还有大块鸡排 上淋了酸甜的酱汁 太合我胃口了！！<br>·<br>✔️烧味双拼例牌（66💰）<br>选了烧鹅➕叉烧 他家烧腊品质真的惊艳到我！据说是每日广州发货 到店现烧现卖的黑棕鹅 每口都是正宗的味道！肉质很嫩 皮超级超级酥脆！一口爆油！叉烧肉也一点都不柴 甜甜的很入味 搭配梅子酱很解腻 ！<br>·<br>✔️红烧脆皮乳鸽（18.8💰）<br>乳鸽很大只 这个价格也太划算了吧， 肉质很有嚼劲 脆皮很酥 越吃越香～<br>·<br>✔️大满足小吃拼盘（25💰）<br>翅尖➕咖喱鱼蛋➕蝴蝶虾➕盐酥鸡<br>zui喜欢里面的咖喱鱼！咖喱酱香甜浓郁！鱼蛋很q弹～<br>·<br>✔️港式熊仔丝袜奶茶（19💰）<br>小熊🐻造型的奶茶冰也太可爱了！颜值担当 很地道的丝袜奶茶 茶味特别浓郁～<br>·', 1, 0, '2021-12-28 20:57:49', '2022-03-10 09:21:39');
-INSERT INTO `tb_blog` VALUES (6, 10, 1, '杭州周末好去处｜💰50就可以骑马啦🐎', '/imgs/blogs/blog1.jpg', '杭州周末好去处｜💰50就可以骑马啦🐎', 1, 0, '2022-01-11 16:05:47', '2022-03-10 09:21:41');
-INSERT INTO `tb_blog` VALUES (7, 10, 1, '杭州周末好去处｜💰50就可以骑马啦🐎', '/imgs/blogs/blog1.jpg', '杭州周末好去处｜💰50就可以骑马啦🐎', 1, 0, '2022-01-11 16:05:47', '2022-03-10 09:21:42');
+INSERT INTO `tb_blog` VALUES (4, 4, 2, '周末农场一日游｜捡鸡蛋喂小羊，土鸡蛋真香🥚', '/images/farm/farm-4.svg,/images/farm/farm-14.svg', '周末带娃去了桐庐的山野散养土鸡农场，从市区开车一个多小时就到啦～<br/>农场在山坳里，空气特别好，鸡群满山跑，捡鸡蛋的时候小朋友兴奋坏了🥚<br/>中午在农家乐吃了柴火炖土鸡，汤色金黄，鲜到掉眉毛！<br/>走的时候带了一箱土鸡蛋和一只散养土鸡，团购价比现场买还便宜，真香！', 8, 3, '2026-11-28 10:20:00', '2026-11-28 10:20:00');
+INSERT INTO `tb_blog` VALUES (5, 1, 2, '有机蔬菜周配箱开箱｜从田间到餐桌只要6小时🥬', '/images/farm/farm-1.svg,/images/farm/farm-12.svg', '订了绿野有机蔬菜农场的周配箱，早上现摘，下午就送到家！<br/>开箱满满一箱：奶油生菜、小番茄、黄瓜、玉米、紫甘蓝……还带着露水💧<br/>不打农药不用催熟剂，清炒就特别清甜，家里老人小孩都爱吃。<br/>算下来一顿菜钱比菜市场还划算，已经回购第三次啦～', 12, 5, '2026-12-01 09:10:00', '2026-12-01 09:10:00');
+INSERT INTO `tb_blog` VALUES (6, 2, 1, '夏日采摘记｜果园里的阳光玫瑰甜过初恋🍇', '/images/farm/farm-2.svg', '周末去余杭径山的生态果园摘葡萄🍇<br/>阳光玫瑰挂在藤上一串串像绿宝石，现摘现吃，脆甜多汁还有玫瑰香气！<br/>果园老板说团购礼盒都是当天清晨现摘现发，坏果包赔。<br/>除了葡萄还有水蜜桃和草莓，不同季节来都有惊喜～', 15, 6, '2026-12-05 15:40:00', '2026-12-05 15:40:00');
+INSERT INTO `tb_blog` VALUES (7, 10, 1, '助农礼盒开箱测评｜送长辈超有面子的土特产大礼包🎁', '/images/farm/farm-10.svg,/images/farm/farm-9.svg', '给爸妈买了助农优选的特产大礼盒，包装很扎实，乡土气息满满又不失档次🎁<br/>里面有古法红糖、高山笋干、香菇木耳、土蜂蜜、手工挂面，全是产地直供！<br/>每样东西都附了产地溯源卡，扫码能看到来自哪个村哪家农户。<br/>花钱助农还能买到放心的好食材，一举两得，强烈推荐！', 9, 2, '2026-12-10 11:30:00', '2026-12-10 11:30:00');
 
 -- ----------------------------
 -- Table structure for tb_blog_comments
@@ -82,7 +78,7 @@ CREATE TABLE `tb_follow`  (
 -- ----------------------------
 
 -- ----------------------------
--- Table structure for tb_seckill_voucher
+-- Table structure for tb_seckill_voucher（农产品秒杀券库存）
 -- ----------------------------
 DROP TABLE IF EXISTS `tb_seckill_voucher`;
 CREATE TABLE `tb_seckill_voucher`  (
@@ -97,10 +93,16 @@ CREATE TABLE `tb_seckill_voucher`  (
 
 -- ----------------------------
 -- Records of tb_seckill_voucher
+-- 与 tb_voucher 中 type=1 的秒杀券一一对应（id：102、104、107、114、119）
 -- ----------------------------
+INSERT INTO `tb_seckill_voucher` (`voucher_id`, `stock`, `create_time`, `begin_time`, `end_time`, `update_time`) VALUES (102, 100, '2026-01-01 09:00:00', '2020-01-01 00:00:00', '2030-12-31 23:59:59', '2026-01-01 09:00:00');
+INSERT INTO `tb_seckill_voucher` (`voucher_id`, `stock`, `create_time`, `begin_time`, `end_time`, `update_time`) VALUES (104, 80, '2026-01-01 09:00:00', '2020-01-01 00:00:00', '2030-12-31 23:59:59', '2026-01-01 09:00:00');
+INSERT INTO `tb_seckill_voucher` (`voucher_id`, `stock`, `create_time`, `begin_time`, `end_time`, `update_time`) VALUES (107, 60, '2026-01-01 09:00:00', '2020-01-01 00:00:00', '2030-12-31 23:59:59', '2026-01-01 09:00:00');
+INSERT INTO `tb_seckill_voucher` (`voucher_id`, `stock`, `create_time`, `begin_time`, `end_time`, `update_time`) VALUES (114, 200, '2026-01-01 09:00:00', '2020-01-01 00:00:00', '2030-12-31 23:59:59', '2026-01-01 09:00:00');
+INSERT INTO `tb_seckill_voucher` (`voucher_id`, `stock`, `create_time`, `begin_time`, `end_time`, `update_time`) VALUES (119, 120, '2026-01-01 09:00:00', '2020-01-01 00:00:00', '2030-12-31 23:59:59', '2026-01-01 09:00:00');
 
 -- ----------------------------
--- Table structure for tb_shop
+-- Table structure for tb_shop（农场/合作社/产地直营店）
 -- ----------------------------
 DROP TABLE IF EXISTS `tb_shop`;
 CREATE TABLE `tb_shop`  (
@@ -126,23 +128,23 @@ CREATE TABLE `tb_shop`  (
 -- ----------------------------
 -- Records of tb_shop
 -- ----------------------------
-INSERT INTO `tb_shop` VALUES (1, '103茶餐厅', 1, 'https://qcloud.dpfile.com/pc/jiclIsCKmOI2arxKN1Uf0Hx3PucIJH8q0QSz-Z8llzcN56-_QiKuOvyio1OOxsRtFoXqu0G3iT2T27qat3WhLVEuLYk00OmSS1IdNpm8K8sG4JN9RIm2mTKcbLtc2o2vfCF2ubeXzk49OsGrXt_KYDCngOyCwZK-s3fqawWswzk.jpg,https://qcloud.dpfile.com/pc/IOf6VX3qaBgFXFVgp75w-KKJmWZjFc8GXDU8g9bQC6YGCpAmG00QbfT4vCCBj7njuzFvxlbkWx5uwqY2qcjixFEuLYk00OmSS1IdNpm8K8sG4JN9RIm2mTKcbLtc2o2vmIU_8ZGOT1OjpJmLxG6urQ.jpg', '大关', '金华路锦昌文华苑29号', 120.149192, 30.316078, 80, 0000004215, 0000003035, 37, '10:00-22:00', '2021-12-22 18:10:39', '2022-01-13 17:32:19');
-INSERT INTO `tb_shop` VALUES (2, '蔡馬洪涛烤肉·老北京铜锅涮羊肉', 1, 'https://p0.meituan.net/bbia/c1870d570e73accbc9fee90b48faca41195272.jpg,http://p0.meituan.net/mogu/397e40c28fc87715b3d5435710a9f88d706914.jpg,https://qcloud.dpfile.com/pc/MZTdRDqCZdbPDUO0Hk6lZENRKzpKRF7kavrkEI99OxqBZTzPfIxa5E33gBfGouhFuzFvxlbkWx5uwqY2qcjixFEuLYk00OmSS1IdNpm8K8sG4JN9RIm2mTKcbLtc2o2vmIU_8ZGOT1OjpJmLxG6urQ.jpg', '拱宸桥/上塘', '上塘路1035号（中国工商银行旁）', 120.151505, 30.333422, 85, 0000002160, 0000001460, 46, '11:30-03:00', '2021-12-22 19:00:13', '2022-01-11 16:12:26');
-INSERT INTO `tb_shop` VALUES (3, '新白鹿餐厅(运河上街店)', 1, 'https://p0.meituan.net/biztone/694233_1619500156517.jpeg,https://img.meituan.net/msmerchant/876ca8983f7395556eda9ceb064e6bc51840883.png,https://img.meituan.net/msmerchant/86a76ed53c28eff709a36099aefe28b51554088.png', '运河上街', '台州路2号运河上街购物中心F5', 120.151954, 30.32497, 61, 0000012035, 0000008045, 47, '10:30-21:00', '2021-12-22 19:10:05', '2022-01-11 16:12:42');
-INSERT INTO `tb_shop` VALUES (4, 'Mamala(杭州远洋乐堤港店)', 1, 'https://img.meituan.net/msmerchant/232f8fdf09050838bd33fb24e79f30f9606056.jpg,https://qcloud.dpfile.com/pc/rDe48Xe15nQOHCcEEkmKUp5wEKWbimt-HDeqYRWsYJseXNncvMiXbuED7x1tXqN4uzFvxlbkWx5uwqY2qcjixFEuLYk00OmSS1IdNpm8K8sG4JN9RIm2mTKcbLtc2o2vmIU_8ZGOT1OjpJmLxG6urQ.jpg', '拱宸桥/上塘', '丽水路66号远洋乐堤港商城2期1层B115号', 120.146659, 30.312742, 290, 0000013519, 0000009529, 49, '11:00-22:00', '2021-12-22 19:17:15', '2022-01-11 16:12:51');
-INSERT INTO `tb_shop` VALUES (5, '海底捞火锅(水晶城购物中心店）', 1, 'https://img.meituan.net/msmerchant/054b5de0ba0b50c18a620cc37482129a45739.jpg,https://img.meituan.net/msmerchant/59b7eff9b60908d52bd4aea9ff356e6d145920.jpg,https://qcloud.dpfile.com/pc/Qe2PTEuvtJ5skpUXKKoW9OQ20qc7nIpHYEqJGBStJx0mpoyeBPQOJE4vOdYZwm9AuzFvxlbkWx5uwqY2qcjixFEuLYk00OmSS1IdNpm8K8sG4JN9RIm2mTKcbLtc2o2vmIU_8ZGOT1OjpJmLxG6urQ.jpg', '大关', '上塘路458号水晶城购物中心F6', 120.15778, 30.310633, 104, 0000004125, 0000002764, 49, '10:00-07:00', '2021-12-22 19:20:58', '2022-01-11 16:13:01');
-INSERT INTO `tb_shop` VALUES (6, '幸福里老北京涮锅（丝联店）', 1, 'https://img.meituan.net/msmerchant/e71a2d0d693b3033c15522c43e03f09198239.jpg,https://img.meituan.net/msmerchant/9f8a966d60ffba00daf35458522273ca658239.jpg,https://img.meituan.net/msmerchant/ef9ca5ef6c05d381946fe4a9aa7d9808554502.jpg', '拱宸桥/上塘', '金华南路189号丝联166号', 120.148603, 30.318618, 130, 0000009531, 0000007324, 46, '11:00-13:50,17:00-20:50', '2021-12-22 19:24:53', '2022-01-11 16:13:09');
-INSERT INTO `tb_shop` VALUES (7, '炉鱼(拱墅万达广场店)', 1, 'https://img.meituan.net/msmerchant/909434939a49b36f340523232924402166854.jpg,https://img.meituan.net/msmerchant/32fd2425f12e27db0160e837461c10303700032.jpg,https://img.meituan.net/msmerchant/f7022258ccb8dabef62a0514d3129562871160.jpg', '北部新城', '杭行路666号万达商业中心4幢2单元409室(铺位号4005)', 120.124691, 30.336819, 85, 0000002631, 0000001320, 47, '00:00-24:00', '2021-12-22 19:40:52', '2022-01-11 16:13:19');
-INSERT INTO `tb_shop` VALUES (8, '浅草屋寿司（运河上街店）', 1, 'https://img.meituan.net/msmerchant/cf3dff697bf7f6e11f4b79c4e7d989e4591290.jpg,https://img.meituan.net/msmerchant/0b463f545355c8d8f021eb2987dcd0c8567811.jpg,https://img.meituan.net/msmerchant/c3c2516939efaf36c4ccc64b0e629fad587907.jpg', '运河上街', '拱墅区金华路80号运河上街B1', 120.150526, 30.325231, 88, 0000002406, 0000001206, 46, ' 11:00-21:30', '2021-12-22 19:51:06', '2022-01-11 16:13:25');
-INSERT INTO `tb_shop` VALUES (9, '羊老三羊蝎子牛仔排北派炭火锅(运河上街店)', 1, 'https://p0.meituan.net/biztone/163160492_1624251899456.jpeg,https://img.meituan.net/msmerchant/e478eb16f7e31a7f8b29b5e3bab6de205500837.jpg,https://img.meituan.net/msmerchant/6173eb1d18b9d70ace7fdb3f2dd939662884857.jpg', '运河上街', '台州路2号运河上街购物中心F5', 120.150598, 30.325251, 101, 0000002763, 0000001363, 44, '11:00-21:30', '2021-12-22 19:53:59', '2022-01-11 16:13:34');
-INSERT INTO `tb_shop` VALUES (10, '开乐迪KTV（运河上街店）', 2, 'https://p0.meituan.net/joymerchant/a575fd4adb0b9099c5c410058148b307-674435191.jpg,https://p0.meituan.net/merchantpic/68f11bf850e25e437c5f67decfd694ab2541634.jpg,https://p0.meituan.net/dpdeal/cb3a12225860ba2875e4ea26c6d14fcc197016.jpg', '运河上街', '台州路2号运河上街购物中心F4', 120.149093, 30.324666, 67, 0000026891, 0000000902, 37, '00:00-24:00', '2021-12-22 20:25:16', '2021-12-22 20:25:16');
-INSERT INTO `tb_shop` VALUES (11, 'INLOVE KTV(水晶城店)', 2, 'https://p0.meituan.net/dpmerchantpic/53e74b200211d68988a4f02ae9912c6c1076826.jpg,https://qcloud.dpfile.com/pc/4iWtIvzLzwM2MGgyPu1PCDb4SWEaKqUeHm--YAt1EwR5tn8kypBcqNwHnjg96EvT_Gd2X_f-v9T8Yj4uLt25Gg.jpg,https://qcloud.dpfile.com/pc/WZsJWRI447x1VG2x48Ujgu7vwqksi_9WitdKI4j3jvIgX4MZOpGNaFtM93oSSizbGybIjx5eX6WNgCPvcASYAw.jpg', '水晶城', '上塘路458号水晶城购物中心6层', 120.15853, 30.310002, 75, 0000035977, 0000005684, 47, '11:30-06:00', '2021-12-22 20:29:02', '2021-12-22 20:39:00');
-INSERT INTO `tb_shop` VALUES (12, '魅(杭州远洋乐堤港店)', 2, 'https://p0.meituan.net/dpmerchantpic/63833f6ba0393e2e8722420ef33f3d40466664.jpg,https://p0.meituan.net/dpmerchantpic/ae3c94cc92c529c4b1d7f68cebed33fa105810.png,', '远洋乐堤港', '丽水路58号远洋乐堤港F4', 120.14983, 30.31211, 88, 0000006444, 0000000235, 46, '10:00-02:00', '2021-12-22 20:34:34', '2021-12-22 20:34:34');
-INSERT INTO `tb_shop` VALUES (13, '讴K拉量贩KTV(北城天地店)', 2, 'https://p1.meituan.net/merchantpic/598c83a8c0d06fe79ca01056e214d345875600.jpg,https://qcloud.dpfile.com/pc/HhvI0YyocYHRfGwJWqPQr34hRGRl4cWdvlNwn3dqghvi4WXlM2FY1te0-7pE3Wb9_Gd2X_f-v9T8Yj4uLt25Gg.jpg,https://qcloud.dpfile.com/pc/F5ZVzZaXFE27kvQzPnaL4V8O9QCpVw2nkzGrxZE8BqXgkfyTpNExfNG5CEPQX4pjGybIjx5eX6WNgCPvcASYAw.jpg', 'D32天阳购物中心', '湖州街567号北城天地5层', 120.130453, 30.327655, 58, 0000018997, 0000001857, 41, '12:00-02:00', '2021-12-22 20:38:54', '2021-12-22 20:40:04');
-INSERT INTO `tb_shop` VALUES (14, '星聚会KTV(拱墅区万达店)', 2, 'https://p0.meituan.net/dpmerchantpic/f4cd6d8d4eb1959c3ea826aa05a552c01840451.jpg,https://p0.meituan.net/dpmerchantpic/2efc07aed856a8ab0fc75c86f4b9b0061655777.jpg,https://qcloud.dpfile.com/pc/zWfzzIorCohKT0bFwsfAlHuayWjI6DBEMPHHncmz36EEMU9f48PuD9VxLLDAjdoU_Gd2X_f-v9T8Yj4uLt25Gg.jpg', '北部新城', '杭行路666号万达广场C座1-2F', 120.128958, 30.337252, 60, 0000017771, 0000000685, 47, '10:00-22:00', '2021-12-22 20:48:54', '2021-12-22 20:48:54');
+INSERT INTO `tb_shop` VALUES (1, '绿野有机蔬菜农场', 1, '/images/farm/farm-1.svg,/images/farm/farm-12.svg', '临安·天目山镇', '杭州市临安区天目山镇交口村绿野农场', 119.434, 30.345, 45, 0000003420, 0000001876, 48, '06:30-18:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (2, '果然新鲜生态果园', 2, '/images/farm/farm-2.svg', '余杭·径山镇', '杭州市余杭区径山镇小古城村生态果园', 119.783, 30.392, 68, 0000005210, 0000002431, 49, '08:00-17:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (3, '金穗粮油专业合作社', 3, '/images/farm/farm-3.svg', '富阳·新登镇', '杭州市富阳区新登镇元村村金穗合作社', 119.728, 29.977, 89, 0000002765, 0000000982, 47, '08:00-18:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (4, '山野散养土鸡农场', 4, '/images/farm/farm-4.svg,/images/farm/farm-14.svg', '桐庐·莪山乡', '杭州市桐庐县莪山畲族乡山野农场', 119.611, 29.845, 78, 0000001988, 0000000764, 48, '07:00-17:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (5, '清泉生态渔场', 5, '/images/farm/farm-5.svg', '淳安·千岛湖镇', '杭州市淳安县千岛湖镇坪山村清泉渔场', 119.045, 29.608, 96, 0000002310, 0000000655, 46, '05:30-16:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (6, '云雾高山茶场', 6, '/images/farm/farm-6.svg', '建德·乾潭镇', '杭州市建德市乾潭镇下包村云雾茶场', 119.452, 29.631, 128, 0000001876, 0000000543, 49, '08:00-17:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (7, '百花谷蜜蜂养殖场', 7, '/images/farm/farm-7.svg', '临安·清凉峰镇', '杭州市临安区清凉峰镇白果村百花谷', 118.968, 30.102, 88, 0000001432, 0000000389, 48, '08:30-17:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (8, '深山菌菇种植基地', 8, '/images/farm/farm-8.svg', '淳安·汾口镇', '杭州市淳安县汾口镇横沿村菌菇基地', 118.912, 29.542, 66, 0000001654, 0000000472, 47, '07:30-17:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (9, '古法红糖手工作坊', 9, '/images/farm/farm-9.svg', '建德·三都镇', '杭州市建德市三都镇寿峰村红糖工坊', 119.512, 29.561, 58, 0000001105, 0000000287, 48, '08:00-17:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (10, '助农优选特产礼盒馆', 10, '/images/farm/farm-10.svg,/images/farm/farm-9.svg', '西湖·转塘街道', '杭州市西湖区转塘街道龙坞茶镇助农馆', 120.072, 30.163, 199, 0000003245, 0000001120, 49, '09:00-20:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (11, '开心农场亲子采摘园', 2, '/images/farm/farm-11.svg', '萧山·所前镇', '杭州市萧山区所前镇传芳村开心农场', 120.291, 30.098, 75, 0000004389, 0000001673, 48, '08:30-17:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (12, '田园鲜蔬直供站', 1, '/images/farm/farm-12.svg', '西湖·双浦镇', '杭州市西湖区双浦镇灵山村鲜蔬直供站', 120.083, 30.112, 39, 0000002876, 0000000954, 47, '06:00-19:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (13, '稻香米业产地直营店', 3, '/images/farm/farm-13.svg', '建德·大同镇', '杭州市建德市大同镇溪口村稻香米业', 119.198, 29.432, 108, 0000002210, 0000000765, 48, '08:00-18:30', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop` VALUES (14, '农家散养蛋品直供社', 4, '/images/farm/farm-14.svg', '余杭·瓶窑镇', '杭州市余杭区瓶窑镇窑北村蛋品直供社', 119.883, 30.401, 52, 0000003120, 0000000876, 47, '06:30-18:00', '2026-01-05 09:00:00', '2026-01-05 09:00:00');
 
 -- ----------------------------
--- Table structure for tb_shop_type
+-- Table structure for tb_shop_type（农产品分类）
 -- ----------------------------
 DROP TABLE IF EXISTS `tb_shop_type`;
 CREATE TABLE `tb_shop_type`  (
@@ -156,18 +158,18 @@ CREATE TABLE `tb_shop_type`  (
 ) ENGINE = InnoDB AUTO_INCREMENT = 11 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
--- Records of tb_shop_type
+-- Records of tb_shop_type（icon 直接存 emoji，前端做文本渲染）
 -- ----------------------------
-INSERT INTO `tb_shop_type` VALUES (1, '美食', '/types/ms.png', 1, '2021-12-22 20:17:47', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (2, 'KTV', '/types/KTV.png', 2, '2021-12-22 20:18:27', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (3, '丽人·美发', '/types/lrmf.png', 3, '2021-12-22 20:18:48', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (4, '健身运动', '/types/jsyd.png', 10, '2021-12-22 20:19:04', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (5, '按摩·足疗', '/types/amzl.png', 5, '2021-12-22 20:19:27', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (6, '美容SPA', '/types/spa.png', 6, '2021-12-22 20:19:35', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (7, '亲子游乐', '/types/qzyl.png', 7, '2021-12-22 20:19:53', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (8, '酒吧', '/types/jiuba.png', 8, '2021-12-22 20:20:02', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (9, '轰趴馆', '/types/hpg.png', 9, '2021-12-22 20:20:08', '2021-12-23 11:24:31');
-INSERT INTO `tb_shop_type` VALUES (10, '美睫·美甲', '/types/mjmj.png', 4, '2021-12-22 20:21:46', '2021-12-23 11:24:31');
+INSERT INTO `tb_shop_type` VALUES (1, '时令蔬菜', '🥬', 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (2, '应季水果', '🍓', 2, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (3, '粮油米面', '🌾', 3, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (4, '禽蛋肉类', '🥚', 4, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (5, '水产海鲜', '🐟', 5, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (6, '茶叶饮品', '🍵', 6, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (7, '蜂蜜滋补', '🍯', 7, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (8, '菌菇干货', '🍄', 8, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (9, '地方特产', '🏮', 9, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_shop_type` VALUES (10, '助农礼盒', '🎁', 10, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
 
 -- ----------------------------
 -- Table structure for tb_sign
@@ -204,8 +206,9 @@ CREATE TABLE `tb_user`  (
 ) ENGINE = InnoDB AUTO_INCREMENT = 1010 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
--- Records of tb_user
+-- Records of tb_user（保留原测试用户数据）
 -- ----------------------------
+
 INSERT INTO `tb_user` VALUES (1, '13686869696', '', '小鱼同学', '/imgs/blogs/blog1.jpg', '2021-12-24 10:27:19', '2022-01-11 16:04:00');
 INSERT INTO `tb_user` VALUES (2, '13838411438', '', '可可今天不吃肉', '/imgs/icons/kkjtbcr.jpg', '2021-12-24 15:14:39', '2021-12-28 19:58:04');
 INSERT INTO `tb_user` VALUES (4, '13456789011', '', 'user_slxaxy2au9f3tanffaxr', '', '2022-01-07 12:07:53', '2022-01-07 12:07:53');
@@ -1236,7 +1239,8 @@ CREATE TABLE `tb_user_info`  (
 -- ----------------------------
 
 -- ----------------------------
--- Table structure for tb_voucher
+-- Table structure for tb_voucher（团购套餐 / 秒杀券）
+-- id 从 101 起：避开原 hm-dianping 项目 1~12 段，防止共用 Redis 时 key 冲突
 -- ----------------------------
 DROP TABLE IF EXISTS `tb_voucher`;
 CREATE TABLE `tb_voucher`  (
@@ -1252,12 +1256,30 @@ CREATE TABLE `tb_voucher`  (
   `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 10 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
+) ENGINE = InnoDB AUTO_INCREMENT = 120 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
--- Records of tb_voucher
+-- Records of tb_voucher（type=0 普通团购套餐；type=1 限时秒杀券）
 -- ----------------------------
-INSERT INTO `tb_voucher` VALUES (1, 1, '50元代金券', '周一至周日均可使用', '全场通用\\n无需预约\\n可无限叠加\\不兑现、不找零\\n仅限堂食', 4750, 5000, 0, 1, '2022-01-04 09:42:39', '2022-01-04 09:43:31');
+INSERT INTO `tb_voucher` VALUES (101, 1, '有机蔬菜家庭周配箱', '8斤装·当日现摘直送', '每周配送1次\\n含6种时令有机蔬菜\\n坏果包赔\\n下单后24小时内发货', 2990, 3990, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (102, 1, '【限时秒杀】有机蔬菜尝鲜箱', '5斤装·产地直发', '限量秒杀每人限购1份\\n含4种当季有机蔬菜\\n秒杀成功15分钟内完成支付\\n超时自动释放库存', 990, 2990, 1, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (103, 2, '应季水果甜蜜双人份', '4斤装·3种当季水果', '产地直采现摘现发\\n含葡萄/柑橘/火龙果各1份\\n支持快递配送\\n签收24小时内坏果包赔', 2990, 4500, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (104, 2, '【限时秒杀】阳光玫瑰鲜果礼盒', '5斤装礼盒·脆甜多汁', '限量秒杀每人限购1份\\n果园清晨现摘现发\\n顺丰冷链包邮\\n秒杀成功15分钟内完成支付', 1990, 5000, 1, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (105, 3, '东北长粒香大米10斤装', '当季新米·真空包装', '产地直供当季新米\\n真空锁鲜包装\\n下单后48小时内发货\\n支持全国快递', 4990, 6900, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (106, 4, '散养土鸡蛋30枚装', '山林散养·蛋香浓郁', '散养土鸡蛋30枚\\n防震蛋托包装\\n破损包赔\\n下单后24小时内新鲜直发', 2990, 4500, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (107, 4, '【限时秒杀】散养土鸡整只装', '净重3斤·现杀冷链', '限量秒杀每人限购1份\\n山林散养180天土鸡\\n现杀冷链接力配送\\n秒杀成功15分钟内完成支付', 3990, 8800, 1, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (108, 5, '鲜活鲈鱼2斤装', '千岛湖活水养殖', '活水养殖鲈鱼2斤装\\n现捞现发冷链配送\\n到货开箱录屏死鱼包赔\\n建议清蒸食用', 3990, 5600, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (109, 6, '高山云雾绿茶罐装', '明前嫩芽·125g', '高山云雾茶园手工采摘\\n明前嫩芽125g罐装\\n清香回甘耐冲泡\\n支持礼盒代包装', 5990, 9800, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (110, 7, '纯天然百花蜂蜜500g', '深山原蜜·零添加', '深山百花蜜自然成熟\\n零添加不勾兑\\n500g玻璃瓶装\\n结晶属正常现象', 3990, 6800, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (111, 8, '深山香菇木耳干货礼包', '菌菇三宝·500g组合', '深山仿野生种植\\n含香菇/黑木耳/茶树菇\\n自然晾晒无硫熏\\n密封防潮包装', 4990, 7600, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (112, 9, '古法红糖姜茶礼盒', '手工熬制·暖身暖心', '古法柴火熬制红糖\\n搭配高山小黄姜\\n独立小包装冲泡方便\\n礼盒装适合送长辈', 4590, 7200, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (113, 10, '助农乡村振兴礼盒', '产地直供·十样特产', '汇集10个助农产地直供特产\\n含红糖/笋干/菌菇/蜂蜜等\\n精美礼盒包装\\n每份消费助力乡村振兴', 9990, 15800, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (114, 10, '【限时秒杀】助农土特产大礼包', '8样土特产·礼盒装', '限量秒杀每人限购1份\\n8样产地直供土特产\\n礼盒装送礼自用皆宜\\n秒杀成功15分钟内完成支付', 4990, 12800, 1, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (115, 11, '亲子采摘入园券（2大1小）', '任摘任吃·含5斤带走', '入园采摘2大1小家庭票\\n园内任摘任吃\\n离园可带走5斤\\n周末节假日通用需提前预约', 5990, 9800, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (116, 12, '每日鲜蔬到家周卡', '6次配送·每次3斤', '一周6次配送\\n每次3斤时令鲜蔬\\n当日采摘当日送达\\n杭州市区免费配送', 3990, 5600, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (117, 13, '稻香新米20斤装', '当季新米·产地直发', '建德大同镇当季新米\\n20斤家庭装\\n碾米后48小时内发货\\n米香浓郁粒粒饱满', 8990, 12800, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (118, 14, '农家笨鸡蛋礼盒', '40枚礼盒装·走亲访友', '散养笨鸡蛋40枚\\n礼盒包装适合送礼\\n破损包赔\\n下单后24小时内发货', 4990, 7600, 0, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
+INSERT INTO `tb_voucher` VALUES (119, 14, '【限时秒杀】咸鸭蛋+松花蛋组合', '20枚组合·流油起沙', '限量秒杀每人限购1份\\n咸鸭蛋10枚+松花蛋10枚\\n古法腌制流油起沙\\n秒杀成功15分钟内完成支付', 2990, 5980, 1, 1, '2026-01-05 09:00:00', '2026-01-05 09:00:00');
 
 -- ----------------------------
 -- Table structure for tb_voucher_order
@@ -1282,3 +1304,18 @@ CREATE TABLE `tb_voucher_order`  (
 -- ----------------------------
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- ============================================================
+-- Redis 秒杀预热（重要！应用使用 db1）
+-- 直接 SQL 导入秒杀券不会写 Redis 库存，seckill.lua 在 key 缺失时
+-- 会直接返回"库存不足"。导入 SQL 后请执行以下命令：
+--
+--   redis-cli -n 1 SET seckill:stock:102 100
+--   redis-cli -n 1 SET seckill:stock:104 80
+--   redis-cli -n 1 SET seckill:stock:107 60
+--   redis-cli -n 1 SET seckill:stock:114 200
+--   redis-cli -n 1 SET seckill:stock:119 120
+--
+-- 并初始化 Stream 消费组（否则日志提示 NOGROUP，订单无法异步落库）：
+--   redis-cli -n 1 XGROUP CREATE stream.orders g1 0 MKSTREAM
+-- ============================================================

@@ -1,16 +1,17 @@
 server:
-  port: 8081
+  port: 8083
 spring:
   application:
-    name: hmdp
+    name: farm-groupbuy
   datasource:
     driver-class-name: com.mysql.jdbc.Driver
-    url: jdbc:mysql://127.0.0.1:3306/hmdp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    url: jdbc:mysql://127.0.0.1:3306/farm_groupbuy?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: root
     password: 123456
   redis:
     host: 127.0.0.1
-    port: 6379
+    port: 6380 # D 盘 Redis 6.2 实例（6379 为旧版 Redis 3.2，不支持 Stream）
+    database: 1 # 独立库号，与原 hm-dianping 项目(db0)隔离；由 RedissonConfig 读取生效
 
     lettuce:
       pool:
@@ -64,4 +65,4 @@ management:
 info:
   app:
     name: ${spring.application.name}
-    description: 黑马点评秒杀服务
+    description: 农产品团购秒杀服务

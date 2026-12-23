@@ -43,7 +43,7 @@ import java.util.concurrent.*;
 import static com.hmdp.utils.RedisConstants.LOCK_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
-import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_CONSUMER;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_CONSUMER_PREFIX;
 import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_DLQ_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_GROUP;
 import static com.hmdp.utils.RedisConstants.SECKILL_STREAM_KEY;
@@ -88,6 +88,18 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     @Value("${hmdp.seckill.consumer.pending-scan-interval-ms:60000}")
     private long pendingScanIntervalMs;
 
+    /**
+     * Stream 消费者名：未显式配置时按实例端口生成 c1-{port}，
+     * 避免双实例共用同一消费者名导致 PEL 与重试计数互相干扰
+     */
+    @Value("${hmdp.seckill.consumer.name:}")
+    private String consumerNameConfig;
+
+    @Value("${server.port:8083}")
+    private int serverPort;
+
+    private String consumerName;
+
     static {
         seckill_script = new DefaultRedisScript<>();
         seckill_script.setLocation(new ClassPathResource("seckill.lua"));
@@ -102,6 +114,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
     @PostConstruct
     public void init() {
+        consumerName = (consumerNameConfig == null || consumerNameConfig.isEmpty())
+                ? SECKILL_STREAM_CONSUMER_PREFIX + serverPort
+                : consumerNameConfig;
         seckill_order_executors.submit(new VoucherOrderHandler());
     }
 
@@ -135,7 +150,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             while (!stopFlag && !Thread.currentThread().isInterrupted()) {
                 try {
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
-                            Consumer.from(SECKILL_STREAM_GROUP, SECKILL_STREAM_CONSUMER),
+                            Consumer.from(SECKILL_STREAM_GROUP, consumerName),
                             StreamReadOptions.empty().count(1).block(Duration.ofSeconds(2)),
                             StreamOffset.create(queueName, ReadOffset.lastConsumed())
                     );
@@ -204,7 +219,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 long retry = 0;
                 try {
                     List<MapRecord<String, Object, Object>> list = stringRedisTemplate.opsForStream().read(
-                            Consumer.from(SECKILL_STREAM_GROUP, SECKILL_STREAM_CONSUMER),
+                            Consumer.from(SECKILL_STREAM_GROUP, consumerName),
                             StreamReadOptions.empty().count(1),
                             StreamOffset.create(queueName, ReadOffset.from("0"))
                     );
